@@ -80,6 +80,11 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 .sw{width:40px;height:40px;border-radius:8px;border:0;font-size:12px;font-weight:700}
 .sw.on{outline:2px solid var(--ink);outline-offset:2px}
 .sw[disabled]{opacity:.3;cursor:default}
+.tg{display:grid;grid-template-columns:calc(14.6ch + 18px) minmax(0,1fr);background:#fff;border:1px solid #CDBB9C;border-radius:10px;overflow:hidden}
+.tg .th{background:var(--soft);font-size:13px;font-weight:700;padding:7px 9px}
+.tg .tc{display:block;width:100%;border:0;border-top:1px solid #CDBB9C;border-radius:0;background:transparent;padding:11px 8px;margin:0;font-size:16px;line-height:1.4;min-height:45px;resize:none;overflow:hidden;overflow-wrap:anywhere}
+.tg .th:nth-child(2n),.tg .tc:nth-child(2n){border-left:1px solid #CDBB9C}
+.tg .tc:focus{outline:2px solid #3D7BA1;outline-offset:-2px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 </style>
 
@@ -88,7 +93,7 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 <script>
 {
 /* ---------- constants ---------- */
-const VERSION='1.0';
+const VERSION='1.2';
 const SLOTS=[
  {id:'P0',name:'Period 0',short:'P0',time:'8:00–8:45',period:true},
  {id:'P1',name:'Period 1',short:'P1',time:'9:05–10:20',period:true},
@@ -144,7 +149,7 @@ function setUndo(v){undo=v;put('undo',v)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});window.addEventListener('pagehide',flush);
 
 /* ---------- state ---------- */
-const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],lastBackup:null});
+const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},dayRows:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],lastBackup:null});
 let S=blank();
 let ui={view:'day',date:null,draft:null,stack:[]};
 
@@ -228,6 +233,20 @@ function inherited(d,sl,id,f){let best=null,bk=null;const me=d+'|'+String(slotId
 function field(d,sl,id,f){const r=lessonRec(d,sl,id);if(r&&r[f]!==undefined)return {v:r[f],own:true};if(CARRY.includes(f)){const h=inherited(d,sl,id,f);if(h)return {v:h.v,own:false,from:h.from}}return {v:f==='links'?[]:'',own:false}}
 function setField(d,sl,id,f,v){const k=lkey(d,sl,id);S.lessons=S.lessons||{};(S.lessons[k]=S.lessons[k]||{})[f]=v;save()}
 
+/* ---------- times and notes grid ---------- */
+/* S.dayRows[date] = [{t:time,n:note}], in the order typed. Empty rows are never stored. */
+const rowsOn=d=>(S.dayRows=S.dayRows||{})[d]||[];
+const rowHTML=(x,i)=>`<textarea class="tc" rows="1" data-f="tg" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-label="Time, row ${i+1}">${esc(x.t)}</textarea><textarea class="tc" rows="1" data-f="tg" aria-label="Note, row ${i+1}">${esc(x.n)}</textarea>`;
+const gridHTML=d=>`<section><span class="lbl">Times and notes</span><div class="tg" id="tg"><div class="th">Time</div><div class="th">Note</div>${rowsOn(d).concat({t:'',n:''}).map(rowHTML).join('')}</div></section>`;
+const tgCells=()=>[...document.querySelectorAll('#tg .tc')];
+function fitRow(a,b){a.style.height=b.style.height='auto';a.style.height=b.style.height=Math.max(a.scrollHeight,b.scrollHeight)+1+'px'}
+function fitGrid(){const c=tgCells();for(let i=0;i<c.length;i+=2)fitRow(c[i],c[i+1])}
+function gridInput(el){const c=tgCells(),i=c.indexOf(el)&~1,rows=[];fitRow(c[i],c[i+1]);
+ for(let k=0;k<c.length;k+=2)if(c[k].value.trim()||c[k+1].value.trim())rows.push({t:c[k].value,n:c[k+1].value});
+ if(rows.length)S.dayRows[ui.date]=rows;else delete S.dayRows[ui.date];save();
+ if(i===c.length-2&&el.value.trim()){document.getElementById('tg').insertAdjacentHTML('beforeend',rowHTML({t:'',n:''},c.length/2));const n=tgCells().slice(-2);fitRow(n[0],n[1])}}
+const dayText=d=>[...rowsOn(d).map(x=>{const t=x.t.trim(),n=x.n.trim();return t&&n?t+': '+n:t||n}),(S.dayNotes[d]||'').trim()].filter(Boolean).join('\n');
+
 /* ---------- views ---------- */
 const V={};
 const top=(left,title,right)=>`<header class="top">${left}<h1>${esc(title)}</h1>${right||'<span class="ghost"></span>'}</header>`;
@@ -264,9 +283,10 @@ V.day=()=>{
    const inner=`${when}<div style="flex:1">${evBox}<div class="what">${tagHTML(e)}<span class="loc">${esc(v.loc)}</span></div>${extra}${e.kind==='class'?dueFor(s,e.id).map(x=>dueLine(x,s)).join(''):''}${prev}</div>`;
    return open?`<button class="slot" style="width:100%;text-align:left;font:inherit" data-a="lesson" data-slot="${sl.id}" data-id="${e.id}" aria-label="Open ${esc(e.name)} lesson">${inner}</button>`:`<div class="slot">${inner}</div>`}).join('')+'</div>';
  }else{
-  const msg=type==='staff'?'No lessons today. Students are at home.':type==='whole'?'Whole-school day. No lessons.':'Public holiday. No school.';
+  const msg=type==='staff'?'No lessons today. Students are at home.':type==='whole'?'Whole-school day. No lessons.':'Public holiday. No school.',tg=type!=='holiday'||rowsOn(s).length>0;
   body=`<main><p class="note" style="text-align:center;font-size:14px">${msg}</p>
-  <div><label class="lbl" for="daynote">Day note</label><textarea class="inp" id="daynote" data-f="daynote" placeholder="Anything to remember for this day">${esc(S.dayNotes[s]||'')}</textarea></div></main>`;}
+  ${tg?gridHTML(s):''}
+  <div><label class="lbl" for="daynote">${tg?'Other notes':'Day note'}</label><textarea class="inp" id="daynote" data-f="daynote" placeholder="${tg?'Anything without a time':'Anything to remember for this day'}">${esc(S.dayNotes[s]||'')}</textarea></div></main>`;}
  const bk=S.lastBackup?'Last backup: '+shortDate(S.lastBackup):'Not backed up yet';
  return `<section class="dayhead" style="background:${bg};color:${fg}">
  <div class="nav"><button class="circ" aria-label="Previous day" data-a="prev">‹</button>
@@ -315,8 +335,8 @@ V.change=()=>{
  <div style="display:flex;align-items:center;gap:10px">${tagHTML(e)}<span class="sub" style="font-size:13px">${shortDate(L.date)} · ${sl.short}</span></div>
  <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">What's changing</span>${opt('what','room','Room','Move this lesson to another room')}${opt('what','cancel','Cancel this lesson','Keeps its tag, adds a “No lesson” note')}</div>
  ${d.what==='room'?`<div><label class="lbl" for="c-loc">New room</label><input class="inp" id="c-loc" data-f="cloc" value="${esc(d.location)}" placeholder="Library"></div>`:''}
- <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">For how long</span>${opt('how','day','This day only',longDate(L.date)+'. Shows a “Today only” marker')}${opt('how','from','From a date onwards',d.what==='cancel'?'Removes it from this slot from that date. Earlier weeks stay as they were':'Permanent. Earlier weeks stay as they were')}</div>
- ${d.how==='from'?`<div><label class="lbl" for="c-from">Starting</label><input class="inp" type="date" id="c-from" data-f="cfrom" value="${esc(d.from)}"></div>`:''}
+ ${d.what==='room'&&d.how==='from'?`<div><label class="lbl" for="c-from">Permanent from</label><input class="inp" type="date" id="c-from" data-f="cfrom" value="${esc(d.from)}"><p class="note" style="margin:6px 0 0">Every ${WDAY[wd(L.date)]} ${sl.name} from this date. Earlier weeks stay as they were.</p></div>`:`<p style="margin:0;font-size:14px"><b>This day only</b> · ${longDate(L.date)}</p>`}
+ ${d.what==='room'?`<button style="align-self:flex-start;min-height:44px;padding:0;border:0;background:none;font-size:14px;color:#5A4630;text-decoration:underline" data-a="cd" data-k="how" data-v="${d.how==='from'?'day':'from'}">${d.how==='from'?'Make it this day only':'Is this move permanent?'}</button>`:''}
  <p class="note" id="err" style="color:var(--rust)"></p>
  ${ex?'<button class="big" data-a="undoChange">Remove this day’s change</button>':''}</main>`;
 };
@@ -463,7 +483,7 @@ V.special=()=>{
  <div><label class="lbl" for="sp-date">Date</label><input class="inp" type="date" id="sp-date" data-f="spdate" value="${esc(d.date)}"></div>
  <div><span class="lbl">Type</span><div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))">${[['staff','Staff day'],['whole','Whole-school'],['holiday','Public holiday']].map(([k,l])=>`<button class="${d.type===k?'on':''}" data-a="spType" data-k="${k}">${l}</button>`).join('')}</div></div>
  <div><label class="lbl" for="sp-name">Name</label><input class="inp" id="sp-name" data-f="spname" value="${esc(d.name)}" placeholder="${d.type==='holiday'?'Anzac Day':d.type==='whole'?'Swimming carnival':'Staff development day'}"></div>
- <p class="note">The day note is written on the day itself.</p>
+ <p class="note">Times and notes are written on the day itself.</p>
  <p class="note" id="err" style="color:var(--rust)"></p>
  ${isNew?'':'<button class="big danger" data-a="delSp">Delete special day</button>'}</main>`;
 };
@@ -576,7 +596,7 @@ const permText=()=>arr('changes').filter(c=>c.mode==='from').sort((a,b)=>a.from<
 function summary(kind){
  const title=`Year summary ${S.year}: ${kind==='class'?'by class':'diary'}`,p=pdfDoc(title),L=lessonList(),oo=arr('oneoffs').slice().sort((a,b)=>a.date+slotIdx(a.slot)<b.date+slotIdx(b.slot)?-1:1),classes=S.entries.filter(e=>e.kind==='class');
  const due=arr('tasks').slice().sort((a,b)=>a.date<b.date?-1:1),dueT=x=>{const e=x.entryId&&S.entries.find(y=>y.id===x.entryId);return (e?e.name+' · ':'')+taskWhat(x)};
- const notesD=Object.keys(S.dayNotes).filter(d=>S.dayNotes[d].trim()).sort(),stand=classes.filter(e=>(e.standing||'').trim());
+ const notesD=[...new Set([...Object.keys(S.dayNotes),...Object.keys(S.dayRows||{})])].filter(dayText).sort(),stand=classes.filter(e=>(e.standing||'').trim());
  const les=(l,named)=>{p.need(60);p.text((named?l.name+' · ':'')+SLOTS[slotIdx(l.slot)].name+(l.room?' · '+l.room:''),{z:11,b:true,gap:3});l.fs.forEach(f=>p.field(f[0],f[1]));p.space(6)};
  const one=(o,named)=>{p.need(40);p.text((named?ooName(o)+' · ':'')+SLOTS[slotIdx(o.slot)].name+(o.location?' · '+o.location:'')+' · this day only',{z:11,b:true,gap:3});if(o.notes&&o.notes.trim())p.field('Notes',o.notes);p.space(6)};
  p.text(title,{z:20,b:true,gap:8});let any=false;
@@ -586,13 +606,13 @@ function summary(kind){
    const c=colourOf(e);p.tag(e.name,c.bg,c.fg);if(t.length)p.field('Due dates',t.map(x=>shortDate(x.date)+': '+taskWhat(x)).join('\n'));dated(l,x=>x.fs?les(x):one(x))}
   const ex=L.filter(x=>!x.e||x.e.kind!=='class');if(ex.length){any=true;p.head('Extra-curricular notes');dated(ex,x=>les(x,1))}
   const o2=oo.filter(o=>!classes.some(e=>e.id===o.refId));if(o2.length){any=true;p.head('One-off entries');dated(o2,x=>one(x,1))}
-  if(notesD.length){any=true;p.head('Day notes');notesD.forEach(d=>p.field(dateHead(d),S.dayNotes[d]))}
+  if(notesD.length){any=true;p.head('Day notes');notesD.forEach(d=>p.field(dateHead(d),dayText(d)))}
   const rp=due.filter(x=>x.type==='report');if(rp.length){any=true;p.head('Report due dates');rp.forEach(x=>p.text(shortDate(x.date)+': '+taskWhat(x)))}
   const ev=arr('events').slice().sort((a,b)=>a.date<b.date?-1:1);if(ev.length){any=true;p.head('Events');ev.forEach(v=>p.text(shortDate(v.date)+': '+evText(v)))}
  }else{
   const days=[...new Set([...L.map(x=>x.date),...oo.map(x=>x.date),...notesD,...due.map(x=>x.date),...arr('events').map(x=>x.date),...arr('changes').filter(c=>c.mode==='day').map(c=>c.date)])].sort();
   for(const d of days){any=true;p.head(dateHead(d));eventsOn(d).forEach(v=>p.text(evText(v),{gap:3}));due.filter(x=>x.date===d).forEach(x=>p.text(dueT(x),{gap:3}));changesOn(d).forEach(c=>p.text(c,{gap:3}));
-   L.filter(x=>x.date===d).concat(oo.filter(x=>x.date===d)).sort((a,b)=>slotIdx(a.slot)-slotIdx(b.slot)).forEach(x=>x.fs?les(x,1):one(x,1));if((S.dayNotes[d]||'').trim())p.field('Day note',S.dayNotes[d])}}
+   L.filter(x=>x.date===d).concat(oo.filter(x=>x.date===d)).sort((a,b)=>slotIdx(a.slot)-slotIdx(b.slot)).forEach(x=>x.fs?les(x,1):one(x,1));if(dayText(d))p.field('Day note',dayText(d))}}
  const pt=permText();if(pt.length){any=true;p.head('Permanent changes');pt.forEach(t=>p.text(t))}
  if(stand.length){any=true;p.head('Standing notes');stand.forEach(e=>p.field(e.name,e.standing))}
  if(!any)p.text('Nothing has been added yet.');
@@ -600,7 +620,7 @@ function summary(kind){
 
 /* ---------- render & events ---------- */
 const app=document.getElementById('app');
-function render(){app.innerHTML=V[ui.view]();window.scrollTo(0,0)}
+function render(){app.innerHTML=V[ui.view]();fitGrid();window.scrollTo(0,0)}
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)}
 function ask(text,yes,onYes){const w=document.createElement('div');w.className='dlg';w.innerHTML=`<div role="dialog" aria-modal="true"><p style="margin:0;font-size:16px">${esc(text)}</p><button class="big danger" id="dy">${esc(yes)}</button><button class="big" id="dn">Cancel</button></div>`;document.body.appendChild(w);w.querySelector('#dn').onclick=()=>w.remove();w.querySelector('#dy').onclick=()=>{w.remove();onYes()};w.querySelector('#dy').focus()}
 function go(v){if(v!=='restore')ui.rs=null;if(v!=='update')ui.up=null;ui.view=v;render()}
@@ -636,7 +656,7 @@ app.addEventListener('click',ev=>{
  if(a==='stgDel'){S.terms[0].stagger.splice(+b.dataset.i,1);save();return render()}
  if(a==='reset')return ask('Start again? This removes everything in the app and cannot be undone.','Remove everything',()=>{S=blank();save();setUndo(null);ui.date=null;toast('App cleared');go('day')});
  if(a==='lesson'){ui.lesson={date:ui.date,slot:b.dataset.slot,id:b.dataset.id};return go('lesson')}
- if(a==='cd'){ui.cd[b.dataset.k]=b.dataset.v;return render()}
+ if(a==='cd'){ui.cd[b.dataset.k]=b.dataset.v;if(ui.cd.what==='cancel')ui.cd.how='day';return render()}
  if(a==='saveChange'){const L=ui.lesson,c=ui.cd,err=app.querySelector('#err');
   if(c.what==='room'&&!c.location.trim())return err.textContent='Add the new room.';
   if(c.how==='from'&&!c.from)return err.textContent='Choose a start date.';
@@ -705,6 +725,7 @@ app.addEventListener('click',ev=>{
 
 app.addEventListener('input',ev=>{
  const el=ev.target,f=el.dataset.f;if(!f)return;const d=ui.draft;
+ if(f==='tg')return gridInput(el);
  if(f==='daynote'){if(el.value)S.dayNotes[ui.date]=el.value;else delete S.dayNotes[ui.date];save();return}
  if(f==='lf'){const L=ui.lesson;setField(L.date,L.slot,L.id,el.dataset.k,el.value);return}
  if(f==='standing'){const e=S.entries.find(x=>x.id===ui.lesson.id);e.standing=el.value;save();return}
@@ -727,6 +748,9 @@ app.addEventListener('input',ev=>{
  if(f==='spname')d.name=el.value;
  if(f==='year'){const y=parseInt(el.value,10);if(y>2000&&y<2100){S.year=y;save()}}
 });
+app.addEventListener('keydown',ev=>{ /* Enter in a time box moves to its note */
+ if(ev.key!=='Enter'||ev.isComposing||ev.target.dataset.f!=='tg')return;const c=tgCells(),i=c.indexOf(ev.target);if(i%2===0){ev.preventDefault();c[i+1].focus()}});
+window.addEventListener('resize',fitGrid);
 app.addEventListener('change',ev=>{
  const el=ev.target;if(el.id==='pick'){readBackup(el.files[0]);return}if(el.dataset.f!=='term')return;
  const t=S.terms.find(t=>t.n===+el.dataset.n),k=el.dataset.k;
