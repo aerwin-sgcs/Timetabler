@@ -95,6 +95,18 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 .dot{position:absolute;left:50%;bottom:6px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:var(--ink)}
 .jump{border:0;background:none;color:inherit;padding:4px 10px;border-radius:12px;min-height:44px}
 .jump .dt span{text-decoration:underline;text-underline-offset:3px}
+.job{display:flex;align-items:stretch;border-bottom:1px solid #EFE7DA}
+.job:last-child{border-bottom:0}
+.job .tick{width:48px;min-height:48px;flex-shrink:0;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center}
+.job .tick span{width:22px;height:22px;border-radius:50%;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff}
+.job .tick[aria-checked=true] span{background:var(--ink);border-color:var(--ink)}
+.job .txt{flex:1;border:0;background:none;text-align:left;padding:12px 14px 12px 0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.job .txt .sub{display:block}
+.job .txt.x{text-decoration:line-through;color:var(--muted)}
+.jobin{width:100%;border:0;border-bottom:1px solid #EFE7DA;border-radius:12px 12px 0 0;background:none;padding:12px 14px;font-size:16px;min-height:48px}
+.jobin:only-child{border-bottom:0;border-radius:12px}
+.jobin::placeholder{color:var(--muted);opacity:1}
+.sect{font-size:17px;font-weight:700;margin:0 0 8px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 </style>
 
@@ -103,7 +115,7 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 <script>
 {
 /* ---------- constants ---------- */
-const VERSION='1.3';
+const VERSION='1.4';
 const SLOTS=[
  {id:'P0',name:'Period 0',short:'P0',time:'8:00–8:45',period:true},
  {id:'P1',name:'Period 1',short:'P1',time:'9:05–10:20',period:true},
@@ -159,9 +171,11 @@ function setUndo(v){undo=v;put('undo',v)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});window.addEventListener('pagehide',flush);
 
 /* ---------- state ---------- */
-const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},dayRows:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],lastBackup:null});
+/* Start of year jobs. every: comes back each new year. year: that year only. Neither: added by hand, does not come back. */
+const soyStart=()=>['Add work samples from last year to SharePoint','Add registered program to SharePoint','Create programs for following year and add to SharePoint','Add scope and sequence to SharePoint','Add assessment schedule to SharePoint'].map(text=>({id:uid(),text,done:false,every:true})).concat({id:uid(),text:'Year 8: create board game and micro:bit units',done:false,year:2027});
+const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},dayRows:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],todo:[],soy:soyStart(),lastBackup:null});
 let S=blank();
-let ui={view:'day',date:null,draft:null,stack:[]};
+let ui={view:'home',date:null,draft:null,stack:[]};
 
 
 /* ---------- calendar logic ---------- */
@@ -257,8 +271,28 @@ function gridInput(el){const c=tgCells(),i=c.indexOf(el)&~1,rows=[];fitRow(c[i],
  if(i===c.length-2&&el.value.trim()){document.getElementById('tg').insertAdjacentHTML('beforeend',rowHTML({t:'',n:''},c.length/2));const n=tgCells().slice(-2);fitRow(n[0],n[1])}}
 const dayText=d=>[...rowsOn(d).map(x=>{const t=x.t.trim(),n=x.n.trim();return t&&n?t+': '+n:t||n}),(S.dayNotes[d]||'').trim()].filter(Boolean).join('\n');
 
+/* ---------- daily to-do list ---------- */
+/* S.todo = [{id,text,date,done}]. date: the day it was added to. done: the day it was ticked on, or null.
+   An unticked job from an earlier day shows on the current school day. Nothing is copied. */
+const curDay=()=>{const t=todayStr();return termOf(t)?t:step(t,1)||step(t,-1)||firstDay()};
+const jobDay=j=>{if(j.done)return j.done;const c=curDay();return j.date<c?c:j.date};
+const fromText=(j,d)=>j.date<d?'from '+(daysTo(j.date,d)<7?WDAY[wd(j.date)]:shortDate(j.date)):'';
+const jobHTML=(j,k,sub,cross)=>`<div class="job"><button class="tick" role="checkbox" aria-checked="${!!j.done}" aria-label="${esc(j.text)}" data-a="tick" data-k="${k}" data-id="${j.id}"><span aria-hidden="true">${j.done?'✓':''}</span></button><button class="txt${cross?' x':''}" data-a="editJob" data-k="${k}" data-id="${j.id}">${esc(j.text)}${sub?`<span class="sub">${esc(sub)}</span>`:''}</button></div>`;
+function jobRows(d){const l=arr('todo').filter(j=>jobDay(j)===d);
+ return l.filter(j=>!j.done).map(j=>jobHTML(j,'todo',fromText(j,d))).join('')+l.filter(j=>j.done).map(j=>jobHTML(j,'todo','',true)).join('')}
+const todoHTML=d=>`<section id="todo" style="padding:20px 14px 18px"><h2 class="sect">To do</h2><div class="card"><input class="jobin" id="jobin" data-f="job" placeholder="Type a job" aria-label="Type a job" enterkeyhint="done" autocomplete="off">${jobRows(d)}</div></section>`;
+/* Redraws only the jobs, so the page does not jump and typing is not lost */
+function drawJobs(){const i=document.getElementById('jobin');if(!i)return;while(i.nextSibling)i.nextSibling.remove();i.insertAdjacentHTML('afterend',jobRows(ui.date))}
+function addJob(el){const text=el.value.trim();el.value='';if(!text)return;const d=ui.date;S.todo=arr('todo');S.todo.push({id:uid(),text,date:d,done:null});save();drawJobs();if(d<curDay())toast('Moved on to '+shortDate(curDay()))}
+const redrawList=k=>{if(k==='todo')return drawJobs();const y=window.scrollY;render();window.scrollTo(0,y)};
+
 /* ---------- views ---------- */
 const V={};
+V.home=()=>{
+ if(!firstDay())return V.day();
+ const s=bestDate(),t=termOf(s),[bg,fg]=DAYCOL[dayType(s)],now=s===todayStr();
+ return `<main><button data-a="toToday" style="border:0;border-radius:14px;padding:18px;background:${bg};color:${fg};display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;width:100%"><span><b style="font-size:20px">${now?'Today':'Next school day'} · T${t.n} Wk ${weekNo(t,s)}</b><br>${longDate(s)}</span><span aria-hidden="true" style="font-size:24px">›</span></button>
+ <section><h2 class="sect">Start of year</h2><div class="card">${arr('soy').map(j=>jobHTML(j,'soy',j.year?j.year+' only':'')).join('')}<button class="row" data-a="addSoy" style="font-weight:600;color:#5A4630;min-height:48px">+ Add another</button></div></section></main>`};
 const top=(left,title,right)=>`<header class="top">${left}<h1>${esc(title)}</h1>${right||'<span class="ghost"></span>'}</header>`;
 const back=(label,to)=>`<button class="pill" data-a="go" data-to="${to}">‹ ${esc(label)}</button>`;
 
@@ -305,6 +339,7 @@ V.day=()=>{
  <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap"><div class="chip"${type==='holiday'?' style="background:rgba(255,255,255,.2)"':''}>${chip}</div>${type==='teaching'?'<button class="chip" style="border:1px solid rgba(46,36,24,.35);background:transparent;color:inherit" data-a="newEv">+ Event</button>':''}</div>
  <button class="chip" data-a="today" style="border:0;background:transparent;color:inherit;text-decoration:underline;padding:0">Go to today</button></section>
  ${dueTop(s)}${body}
+ ${todoHTML(s)}
  <footer class="foot"><span class="sub">${bk}</span><button class="pill" data-a="go" data-to="menu" aria-label="Menu">☰ Menu</button></footer>`;
 };
 
@@ -428,7 +463,7 @@ V.menu=()=>{
   :`<button class="row" data-a="go" data-to="${to}"><span><b style="font-size:15px">${t}</b><br><span class="sub">${sub}</span></span><span aria-hidden="true">›</span></button>`;
  const kb=Math.max(0.1,Math.round(JSON.stringify(S).length/1024/102.4)/10);
  return `${top(back('Day','day'),'Menu')}<main>
- <div class="card">${item('Timetable entries','Classes, extra-curriculars, duties, meetings','entries')}${item('Due dates','Tasks, marks back and reports','tasks')}${item('Terms','Term dates, special days, start new year','terms')}${item('Backup',S.lastBackup?'Last backup: '+agoText(S.lastBackup):'Not backed up yet','backup')}${item('Restore','Load a backup file','restore')}${item('Year summary','By class or diary PDF','summary')}${item('Update','Version '+VERSION,'update')}</div>
+ <div class="card">${item('Opening screen','Today button and Start of year','home')}${item('Timetable entries','Classes, extra-curriculars, duties, meetings','entries')}${item('Due dates','Tasks, marks back and reports','tasks')}${item('Terms','Term dates, special days, start new year','terms')}${item('Backup',S.lastBackup?'Last backup: '+agoText(S.lastBackup):'Not backed up yet','backup')}${item('Restore','Load a backup file','restore')}${item('Year summary','By class or diary PDF','summary')}${item('Update','Version '+VERSION,'update')}</div>
  <div class="card" style="padding:14px"><div style="display:flex;justify-content:space-between;font-size:14px"><b>Storage used</b><span class="sub">${kb} MB</span></div>
  <p class="note" style="margin:6px 0 0">${memOnly?'Saving is not available in this browser, so changes will be lost when you close it.':ui.full?'Storage is getting close to full. Save a backup soon.':'Saved on this device only.'}</p></div>
  <section><span class="lbl">Start again</span><div class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
@@ -575,7 +610,7 @@ V.newyear=()=>{const st=(n,t,h)=>`<section class="card" style="padding:16px;disp
  return `${top(back('Terms','terms'),'Start new year')}<main><p class="note" style="margin:0">Finish ${S.year} before you clear it. Nothing carries over to the new year.</p>
  ${st(1,'Save your year summaries',sumBtns())}
  ${st(2,'Save a backup',`<button class="big" data-a="backupYear">Save backup “${S.year}”</button><p class="note" style="margin:0">Then move it to your private GitHub project.</p>`)}
- ${st(3,'Clear the app','<button class="big danger" data-a="clearYear">Clear and start new year</button><p class="note" style="margin:0">You’ll be asked to confirm. This removes all entries, notes, terms and seating plans.</p>')}</main>`};
+ ${st(3,'Clear the app','<button class="big danger" data-a="clearYear">Clear and start new year</button><p class="note" style="margin:0">You’ll be asked to confirm. This removes all entries, notes, terms, seating plans and daily to-do lists. Your SharePoint start of year jobs come back unticked.</p>')}</main>`};
 V.update=()=>{const u=ui.up||{};return `${top(back('Menu','menu'),'Update')}<main>
  <div class="card" style="padding:16px"><span class="lbl">Installed</span><b style="font-size:17px">Version ${VERSION}</b></div>
  ${u.html?`<p style="margin:0;font-weight:600">Version ${esc(u.v)} is ready.</p><button class="big dark" data-a="installUp">Install version ${esc(u.v)}</button>`:`<button class="big dark" data-a="checkUp" ${u.busy?'disabled':''}>${u.busy?'Checking…':'Check for update'}</button>`}
@@ -674,12 +709,17 @@ app.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a,d=ui.draft;
  if(a==='go')return go(b.dataset.to);
  if(a==='prev'||a==='next'){const n=step(ui.date,a==='prev'?-1:1);if(n){ui.date=n;render()}else toast(a==='prev'?'This is the first day of your terms':'This is the last day of your terms');return}
+ if(a==='toToday'){ui.date=bestDate();return go('day')}
+ if(a==='tick'){const k=b.dataset.k,j=arr(k).find(x=>x.id===b.dataset.id);j.done=j.done?(k==='soy'?false:null):(k==='soy'?true:ui.date);save();return redrawList(k)}
+ if(a==='addSoy')return form('Start of year',[{label:'Job'}],([t])=>{t=t.trim();if(!t){toast('Type a job');return false}arr('soy').push({id:uid(),text:t,done:false});save();redrawList('soy')});
+ if(a==='editJob'){const k=b.dataset.k,j=arr(k).find(x=>x.id===b.dataset.id);
+  return form('Edit job',[{label:'Job',value:j.text}],([t])=>{t=t.trim();if(!t){toast('Type a job');return false}j.text=t;save();redrawList(k)},{label:'Delete job',run:()=>ask('Delete “'+j.text+'”?','Delete',()=>{S[k]=arr(k).filter(x=>x!==j);save();redrawList(k)})})}
  if(a==='openCal'){ui.cal=ui.date.slice(0,7);return go('cal')}
  if(a==='calTerm'){ui.cal=b.dataset.m;return render()}
  if(a==='calMonth'){ui.cal=moveMonth(ui.cal,+b.dataset.n);return render()}
  if(a==='calDay'){ui.date=b.dataset.d;return go('day')}
  if(a==='today'){ui.date=bestDate();return render()}
- if(a==='seed'){seed2027();save();ui.date=bestDate();toast('2027 set-up loaded');return render()}
+ if(a==='seed'){seed2027();S=Object.assign(blank(),S);save();ui.date=bestDate();toast('2027 set-up loaded');return render()}
  if(a==='new'){ui.draft={id:uid(),kind:'class',name:'',colour:null,location:'',yearGroup:'',startsFrom:firstDay()||todayStr(),placements:[]};return go('edit')}
  if(a==='edit'){ui.draft=JSON.parse(JSON.stringify(S.entries.find(e=>e.id===b.dataset.id)));return go('edit')}
  if(a==='kind'){d.kind=b.dataset.k;if(d.kind==='duty')d.name='Duty';else if(d.name==='Duty')d.name='';return render()}
@@ -740,7 +780,7 @@ app.addEventListener('click',ev=>{
   return firstDay()||S.entries.length?ask('Replace everything in the app with this backup?','Restore',run):run()}
  if(a==='undoRestore')return ask('Go back to what was here before the restore? Anything added since the restore will be removed.','Undo restore',()=>{S=Object.assign(blank(),undo.state);save(true);setUndo(null);ui.date=firstDay()?bestDate():null;toast('Restore undone');go('day')});
  if(a==='sum'){let f;try{f=summary(b.dataset.k)}catch(e){return toast('The PDF could not be made')}return giveFile(`Year summary ${b.dataset.k==='class'?'by class':'diary'} ${S.year}.pdf`,'application/pdf',f).then(ok=>{if(!ok)toast('Saving files works in the installed app')})}
- if(a==='clearYear')return ask('Clear everything for '+S.year+'? This cannot be undone.','Clear everything',()=>{const y=S.year+1;S=blank();S.year=y;save();setUndo(null);ui.date=null;toast('Ready for '+y);go('terms')});
+ if(a==='clearYear')return ask('Clear everything for '+S.year+'? This cannot be undone.','Clear everything',()=>{const y=S.year+1,keep=arr('soy').filter(j=>j.every||j.year===y).map(j=>({...j,done:false}));S=blank();S.year=y;S.soy=keep;save();setUndo(null);ui.date=null;toast('Ready for '+y);go('terms')});
  if(a==='checkUp')return checkUpdate();
  if(a==='installUp')return installUpdate();
  if(a==='newTask'){ui.draft={id:uid(),type:'task',entryId:null,name:'',years:[],date:''};return go('task')}
@@ -790,11 +830,21 @@ app.addEventListener('input',ev=>{
  if(f==='spname')d.name=el.value;
  if(f==='year'){const y=parseInt(el.value,10);if(y>2000&&y<2100){S.year=y;save()}}
 });
+app.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&!ev.isComposing&&ev.target.id==='jobin'){ev.preventDefault();addJob(ev.target)}});
+/* Every return to the app shows the opening screen, as a reminder. A half-finished form stays open so nothing typed is lost. */
+const UNSAVED=['edit','task','special','oneoff','event','change','restore'];
+/* Coming back from a link opened in a lesson returns to that lesson */
+let viaLink=false;
+document.addEventListener('click',ev=>{viaLink=!!ev.target.closest('a[href]')},true);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){const i=document.getElementById('jobin');if(i)addJob(i);flush();return}
+ if(viaLink){viaLink=false;return}
+ if(document.querySelector('.dlg')||UNSAVED.includes(ui.view))return;go('home')});
 app.addEventListener('keydown',ev=>{ /* Enter in a time box moves to its note */
  if(ev.key!=='Enter'||ev.isComposing||ev.target.dataset.f!=='tg')return;const c=tgCells(),i=c.indexOf(ev.target);if(i%2===0){ev.preventDefault();c[i+1].focus()}});
 window.addEventListener('resize',fitGrid);
 app.addEventListener('change',ev=>{
- const el=ev.target;if(el.id==='pick'){readBackup(el.files[0]);return}if(el.dataset.f!=='term')return;
+ const el=ev.target;if(el.id==='pick'){readBackup(el.files[0]);return}if(el.id==='jobin')return addJob(el);if(el.dataset.f!=='term')return;
  const t=S.terms.find(t=>t.n===+el.dataset.n),k=el.dataset.k;
  t[k]=k==='startWeek'?Math.max(0,parseInt(el.value,10)||0):el.value;save();render();
 });
