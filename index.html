@@ -106,6 +106,10 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 .jobin{width:100%;border:0;border-bottom:1px solid #EFE7DA;border-radius:12px 12px 0 0;background:none;padding:12px 14px;font-size:16px;min-height:48px}
 .jobin:only-child{border-bottom:0;border-radius:12px}
 .jobin::placeholder{color:var(--muted);opacity:1}
+.stemt{display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-size:16px;line-height:1.45;min-height:66px;resize:none;overflow:hidden;overflow-wrap:anywhere}
+.stemh{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;font-weight:700;margin:16px 0 6px;overflow-wrap:anywhere}
+.mini{min-height:40px;padding:0 12px;border-radius:20px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;flex-shrink:0}
+.linkb{border:0;background:none;padding:10px 0;min-height:44px;text-align:left;font-size:15px;font-weight:600;color:#5A4630;text-decoration:underline;text-underline-offset:3px;flex:1;display:flex;align-items:center}
 .sect{font-size:17px;font-weight:700;margin:0 0 8px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 </style>
@@ -115,7 +119,7 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 <script>
 {
 /* ---------- constants ---------- */
-const VERSION='1.4';
+const VERSION='1.5';
 const SLOTS=[
  {id:'P0',name:'Period 0',short:'P0',time:'8:00–8:45',period:true},
  {id:'P1',name:'Period 1',short:'P1',time:'9:05–10:20',period:true},
@@ -172,8 +176,18 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});w
 
 /* ---------- state ---------- */
 /* Start of year jobs. every: comes back each new year. year: that year only. Neither: added by hand, does not come back. */
-const soyStart=()=>['Add work samples from last year to SharePoint','Add registered program to SharePoint','Create programs for following year and add to SharePoint','Add scope and sequence to SharePoint','Add assessment schedule to SharePoint'].map(text=>({id:uid(),text,done:false,every:true})).concat({id:uid(),text:'Year 8: create board game and micro:bit units',done:false,year:2027});
-const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},dayRows:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],todo:[],soy:soyStart(),lastBackup:null});
+const sparkJob=()=>({id:uid(),text:'SPARK program complete by Term',done:false,every:true});
+const stemJob=()=>({id:uid(),text:'STEM Days',done:false,every:true,page:'stem'});
+/* The STEM Days page. ticks: tick boxes. notes: spaces to write. own: added by hand, so its heading can be edited. */
+const ictLink=()=>({id:uid(),title:'ICT Explorers',u:'https://www.youngictexplorers.net.au/'});
+const stemStart=()=>({from:'2027-04-06',to:'2027-04-07',
+ ticks:[['Hall setup'],['Hall booking'],['Groups'],['ICT Explorers','Meet Wed Break 2 in BG2 for ICT Explorers Club.']].map(([text,sub])=>({id:uid(),text,sub:sub||'',done:false})),
+ notes:['Essential things to do early in the term','Focus of STEM Day','Priorities','Equipment','Idea for Gifted Learners','Team and roles','Micro:bit essentials','Marker Names','Gifts for helpers','Improvements'].map(title=>({id:uid(),title,text:''})),
+ links:['Slides in Canva','Padlet'].map(title=>({id:uid(),title,u:''})).concat(ictLink())});
+const soyStart=()=>['Add work samples from last year to SharePoint','Add registered program to SharePoint','Create programs for following year and add to SharePoint','Add scope and sequence to SharePoint','Add assessment schedule to SharePoint'].map(text=>({id:uid(),text,done:false,every:true})).concat(sparkJob(),stemJob(),{id:uid(),text:'Year 8: create board game and micro:bit units',done:false,year:2027});
+/* Adds newer built-in jobs once to a list saved by an earlier version, after the other permanent jobs. soyV stops them returning if deleted. */
+function fill(st){const o=Object.assign(blank(),st),v=st.soyV||1;if(st.soy&&v<3){o.soy=st.soy.slice();let i=o.soy.length;while(i&&!o.soy[i-1].every)i--;o.soy.splice(i,0,...(v<2?[sparkJob()]:[]),stemJob());o.soyV=3}if(!o.stem.links.some(l=>l.title==='ICT Explorers'))o.stem.links.push(ictLink());return o}
+const blank=()=>({version:1,year:new Date().getFullYear(),terms:[1,2,3,4].map(n=>({n,teachersStart:'',studentsStart:'',studentsEnd:'',startWeek:n===1?0:1,teachersFinish:''})),specials:[],entries:[],dayNotes:{},dayRows:{},lessons:{},changes:[],oneoffs:[],events:[],tasks:[],todo:[],soy:soyStart(),soyV:3,stem:stemStart(),lastBackup:null});
 let S=blank();
 let ui={view:'home',date:null,draft:null,stack:[]};
 
@@ -277,13 +291,14 @@ const dayText=d=>[...rowsOn(d).map(x=>{const t=x.t.trim(),n=x.n.trim();return t&
 const curDay=()=>{const t=todayStr();return termOf(t)?t:step(t,1)||step(t,-1)||firstDay()};
 const jobDay=j=>{if(j.done)return j.done;const c=curDay();return j.date<c?c:j.date};
 const fromText=(j,d)=>j.date<d?'from '+(daysTo(j.date,d)<7?WDAY[wd(j.date)]:shortDate(j.date)):'';
-const jobHTML=(j,k,sub,cross)=>`<div class="job"><button class="tick" role="checkbox" aria-checked="${!!j.done}" aria-label="${esc(j.text)}" data-a="tick" data-k="${k}" data-id="${j.id}"><span aria-hidden="true">${j.done?'✓':''}</span></button><button class="txt${cross?' x':''}" data-a="editJob" data-k="${k}" data-id="${j.id}">${esc(j.text)}${sub?`<span class="sub">${esc(sub)}</span>`:''}</button></div>`;
+const jobHTML=(j,k,sub,cross)=>`<div class="job"><button class="tick" role="checkbox" aria-checked="${!!j.done}" aria-label="${esc(j.text)}" data-a="tick" data-k="${k}" data-id="${j.id}"><span aria-hidden="true">${j.done?'✓':''}</span></button>${j.page?`<button class="txt" style="display:flex;justify-content:space-between;align-items:center;gap:8px" data-a="go" data-to="${j.page}"><span style="text-decoration:underline;text-underline-offset:3px">${esc(j.text)}</span><span aria-hidden="true" style="font-size:20px">›</span></button></div>`:`<button class="txt${cross?' x':''}" data-a="editJob" data-k="${k}" data-id="${j.id}">${esc(j.text)}${sub?`<span class="sub">${esc(sub)}</span>`:''}</button></div>`}`;
 function jobRows(d){const l=arr('todo').filter(j=>jobDay(j)===d);
  return l.filter(j=>!j.done).map(j=>jobHTML(j,'todo',fromText(j,d))).join('')+l.filter(j=>j.done).map(j=>jobHTML(j,'todo','',true)).join('')}
 const todoHTML=d=>`<section id="todo" style="padding:20px 14px 18px"><h2 class="sect">To do</h2><div class="card"><input class="jobin" id="jobin" data-f="job" placeholder="Type a job" aria-label="Type a job" enterkeyhint="done" autocomplete="off">${jobRows(d)}</div></section>`;
 /* Redraws only the jobs, so the page does not jump and typing is not lost */
 function drawJobs(){const i=document.getElementById('jobin');if(!i)return;while(i.nextSibling)i.nextSibling.remove();i.insertAdjacentHTML('afterend',jobRows(ui.date))}
 function addJob(el){const text=el.value.trim();el.value='';if(!text)return;const d=ui.date;S.todo=arr('todo');S.todo.push({id:uid(),text,date:d,done:null});save();drawJobs();if(d<curDay())toast('Moved on to '+shortDate(curDay()))}
+const listOf=k=>k==='stem'?S.stem.ticks:arr(k);
 const redrawList=k=>{if(k==='todo')return drawJobs();const y=window.scrollY;render();window.scrollTo(0,y)};
 
 /* ---------- views ---------- */
@@ -342,6 +357,22 @@ V.day=()=>{
  ${todoHTML(s)}
  <footer class="foot"><span class="sub">${bk}</span><button class="pill" data-a="go" data-to="menu" aria-label="Menu">☰ Menu</button></footer>`;
 };
+
+/* ---------- STEM Days ---------- */
+const fitStem=()=>document.querySelectorAll('.stemt').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'});
+function stemDates(){const{from:f,to:t}=S.stem;if(!f)return 'Choose the dates';if(!t||t===f)return longDate(f);
+ const j=daysTo(f,t)===1?' and ':' to ';return (f.slice(0,7)===t.slice(0,7)?WDAY[wd(f)]+' '+pd(f).getUTCDate():longDate(f))+j+longDate(t)}
+V.stem=()=>{
+ const x=S.stem,t=x.from&&termOf(x.from);
+ return `${top(back('Back','home'),'STEM Days')}<main style="gap:0">
+ <button data-a="stemDate" style="align-self:flex-start;border:0;background:none;padding:0;text-align:left;min-height:44px"><b style="text-decoration:underline;text-underline-offset:3px">${stemDates()}</b> ▾${t?`<br><span class="note">Term ${t.n} Week ${weekNo(t,x.from)}</span>`:''}</button>
+ <h2 class="sect" style="margin-top:18px">Tick boxes</h2>
+ <div class="card">${x.ticks.map(j=>jobHTML(j,'stem',j.sub)).join('')}<button class="row" data-a="addStemTick" style="font-weight:600;color:#5A4630;min-height:48px">+ Add another</button></div>
+ <h2 class="sect" style="margin-top:24px">Space to write</h2>
+ ${x.notes.map((n,i)=>`<div class="stemh"${i?'':' style="margin-top:0"'}><label for="sn-${n.id}">${esc(n.title)}</label>${n.own?`<button class="mini" data-a="editStemNote" data-id="${n.id}" aria-label="Edit heading ${esc(n.title)}">Edit</button>`:''}</div><textarea class="stemt" rows="2" id="sn-${n.id}" data-f="stem" data-id="${n.id}">${esc(n.text)}</textarea>`).join('')}
+ <div class="card" style="margin-top:16px"><button class="row" data-a="addStemNote" style="font-weight:600;color:#5A4630;min-height:48px">+ Add another</button></div>
+ <h2 class="sect" style="margin-top:24px">Links</h2>
+ <div class="card">${x.links.map(l=>`<div class="row" style="padding:4px 14px">${l.u?`<a class="linkb" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a>`:`<button class="linkb" data-a="stemLink" data-id="${l.id}">${esc(l.title)}</button>`}<button class="mini" data-a="stemLink" data-id="${l.id}" aria-label="Edit link for ${esc(l.title)}">Edit</button></div>`).join('')}</div></main>`};
 
 /* ---------- go to a date ---------- */
 /* ui.cal is the month on show, as 'YYYY-MM' */
@@ -580,7 +611,7 @@ async function readBackup(file){
  if(!file)return;ui.rs={name:file.name};
  try{const o=JSON.parse(await file.text());const st=o.state;
   if(o.app!=='timetable'||!st||st.version!==1||!Array.isArray(st.terms)||!Array.isArray(st.entries))throw 0;
-  ui.rs={name:file.name.replace(/\.json$/i,''),savedAt:+o.savedAt||0,state:Object.assign(blank(),st)}}
+  ui.rs={name:file.name.replace(/\.json$/i,''),savedAt:+o.savedAt||0,state:fill(st)}}
  catch(e){ui.rs.bad=true}
  render()}
 V.backup=()=>`${top(back('Menu','menu'),'Backup')}<main>
@@ -610,7 +641,7 @@ V.newyear=()=>{const st=(n,t,h)=>`<section class="card" style="padding:16px;disp
  return `${top(back('Terms','terms'),'Start new year')}<main><p class="note" style="margin:0">Finish ${S.year} before you clear it. Nothing carries over to the new year.</p>
  ${st(1,'Save your year summaries',sumBtns())}
  ${st(2,'Save a backup',`<button class="big" data-a="backupYear">Save backup “${S.year}”</button><p class="note" style="margin:0">Then move it to your private GitHub project.</p>`)}
- ${st(3,'Clear the app','<button class="big danger" data-a="clearYear">Clear and start new year</button><p class="note" style="margin:0">You’ll be asked to confirm. This removes all entries, notes, terms, seating plans and daily to-do lists. Your SharePoint start of year jobs come back unticked.</p>')}</main>`};
+ ${st(3,'Clear the app','<button class="big danger" data-a="clearYear">Clear and start new year</button><p class="note" style="margin:0">You’ll be asked to confirm. This removes all entries, notes, terms, seating plans and daily to-do lists. Your permanent start of year jobs come back unticked. Your STEM Days writing and links stay.</p>')}</main>`};
 V.update=()=>{const u=ui.up||{};return `${top(back('Menu','menu'),'Update')}<main>
  <div class="card" style="padding:16px"><span class="lbl">Installed</span><b style="font-size:17px">Version ${VERSION}</b></div>
  ${u.html?`<p style="margin:0;font-weight:600">Version ${esc(u.v)} is ready.</p><button class="big dark" data-a="installUp">Install version ${esc(u.v)}</button>`:`<button class="big dark" data-a="checkUp" ${u.busy?'disabled':''}>${u.busy?'Checking…':'Check for update'}</button>`}
@@ -693,7 +724,7 @@ function summary(kind){
 
 /* ---------- render & events ---------- */
 const app=document.getElementById('app');
-function render(){app.innerHTML=V[ui.view]();fitGrid();window.scrollTo(0,0)}
+function render(){app.innerHTML=V[ui.view]();fitGrid();fitStem();window.scrollTo(0,0)}
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)}
 function ask(text,yes,onYes){const w=document.createElement('div');w.className='dlg';w.innerHTML=`<div role="dialog" aria-modal="true"><p style="margin:0;font-size:16px">${esc(text)}</p><button class="big danger" id="dy">${esc(yes)}</button><button class="big" id="dn">Cancel</button></div>`;document.body.appendChild(w);w.querySelector('#dn').onclick=()=>w.remove();w.querySelector('#dy').onclick=()=>{w.remove();onYes()};w.querySelector('#dy').focus()}
 function go(v){if(v!=='restore')ui.rs=null;if(v!=='update')ui.up=null;ui.view=v;render()}
@@ -710,10 +741,17 @@ app.addEventListener('click',ev=>{
  if(a==='go')return go(b.dataset.to);
  if(a==='prev'||a==='next'){const n=step(ui.date,a==='prev'?-1:1);if(n){ui.date=n;render()}else toast(a==='prev'?'This is the first day of your terms':'This is the last day of your terms');return}
  if(a==='toToday'){ui.date=bestDate();return go('day')}
- if(a==='tick'){const k=b.dataset.k,j=arr(k).find(x=>x.id===b.dataset.id);j.done=j.done?(k==='soy'?false:null):(k==='soy'?true:ui.date);save();return redrawList(k)}
+ if(a==='tick'){const k=b.dataset.k,j=listOf(k).find(x=>x.id===b.dataset.id);j.done=j.done?(k==='todo'?null:false):(k==='todo'?ui.date:true);save();return redrawList(k)}
  if(a==='addSoy')return form('Start of year',[{label:'Job'}],([t])=>{t=t.trim();if(!t){toast('Type a job');return false}arr('soy').push({id:uid(),text:t,done:false});save();redrawList('soy')});
- if(a==='editJob'){const k=b.dataset.k,j=arr(k).find(x=>x.id===b.dataset.id);
-  return form('Edit job',[{label:'Job',value:j.text}],([t])=>{t=t.trim();if(!t){toast('Type a job');return false}j.text=t;save();redrawList(k)},{label:'Delete job',run:()=>ask('Delete “'+j.text+'”?','Delete',()=>{S[k]=arr(k).filter(x=>x!==j);save();redrawList(k)})})}
+ if(a==='editJob'){const k=b.dataset.k,j=listOf(k).find(x=>x.id===b.dataset.id);
+  return form('Edit job',[{label:'Job',value:j.text}].concat(k==='stem'?[{label:'Line underneath',value:j.sub}]:[]),([t,u])=>{t=t.trim();if(!t){toast('Type a job');return false}j.text=t;if(k==='stem')j.sub=u.trim();save();redrawList(k)},{label:'Delete job',run:()=>ask('Delete “'+j.text+'”?','Delete',()=>{const l=listOf(k);l.splice(l.indexOf(j),1);save();redrawList(k)})})}
+ if(a==='stemDate')return form('STEM Days',[{label:'First day',value:S.stem.from,type:'date'},{label:'Last day',value:S.stem.to,type:'date'}],([f,t])=>{if(!f){toast('Choose the first day');return false}if(t&&t<f){toast('The last day is before the first');return false}S.stem.from=f;S.stem.to=t||f;save();redrawList('stem')});
+ if(a==='addStemTick')return form('New tick box',[{label:'Job'}],([t])=>{t=t.trim();if(!t){toast('Type a job');return false}S.stem.ticks.push({id:uid(),text:t,sub:'',done:false});save();redrawList('stem')});
+ if(a==='addStemNote')return form('New space to write',[{label:'Heading'}],([t])=>{t=t.trim();if(!t){toast('Type a heading');return false}S.stem.notes.push({id:uid(),title:t,text:'',own:true});save();redrawList('stem')});
+ if(a==='editStemNote'){const l=S.stem.notes,n=l.find(x=>x.id===b.dataset.id);
+  return form('Edit heading',[{label:'Heading',value:n.title}],([t])=>{t=t.trim();if(!t){toast('Type a heading');return false}n.title=t;save();redrawList('stem')},{label:'Delete',run:()=>ask('Delete “'+n.title+'” and everything written in it?','Delete',()=>{l.splice(l.indexOf(n),1);save();redrawList('stem')})})}
+ if(a==='stemLink'){const l=S.stem.links.find(x=>x.id===b.dataset.id);
+  return form(l.title,[{label:'Web address',value:l.u,ph:'https://…',type:'url'}],([u])=>{u=u.trim();if(u&&!/^https?:\/\//i.test(u))u='https://'+u;l.u=u;save();redrawList('stem')})}
  if(a==='openCal'){ui.cal=ui.date.slice(0,7);return go('cal')}
  if(a==='calTerm'){ui.cal=b.dataset.m;return render()}
  if(a==='calMonth'){ui.cal=moveMonth(ui.cal,+b.dataset.n);return render()}
@@ -778,9 +816,9 @@ app.addEventListener('click',ev=>{
  if(a==='pick')return app.querySelector('#pick').click();
  if(a==='doRestore'){const x=ui.rs,run=()=>{const had=firstDay()||S.entries.length;if(had)setUndo({at:Date.now(),state:JSON.parse(JSON.stringify(S))});S=x.state;S.modifiedAt=x.savedAt;save(true);ui.date=firstDay()?bestDate():null;toast('Backup restored');go('day')};
   return firstDay()||S.entries.length?ask('Replace everything in the app with this backup?','Restore',run):run()}
- if(a==='undoRestore')return ask('Go back to what was here before the restore? Anything added since the restore will be removed.','Undo restore',()=>{S=Object.assign(blank(),undo.state);save(true);setUndo(null);ui.date=firstDay()?bestDate():null;toast('Restore undone');go('day')});
+ if(a==='undoRestore')return ask('Go back to what was here before the restore? Anything added since the restore will be removed.','Undo restore',()=>{S=fill(undo.state);save(true);setUndo(null);ui.date=firstDay()?bestDate():null;toast('Restore undone');go('day')});
  if(a==='sum'){let f;try{f=summary(b.dataset.k)}catch(e){return toast('The PDF could not be made')}return giveFile(`Year summary ${b.dataset.k==='class'?'by class':'diary'} ${S.year}.pdf`,'application/pdf',f).then(ok=>{if(!ok)toast('Saving files works in the installed app')})}
- if(a==='clearYear')return ask('Clear everything for '+S.year+'? This cannot be undone.','Clear everything',()=>{const y=S.year+1,keep=arr('soy').filter(j=>j.every||j.year===y).map(j=>({...j,done:false}));S=blank();S.year=y;S.soy=keep;save();setUndo(null);ui.date=null;toast('Ready for '+y);go('terms')});
+ if(a==='clearYear')return ask('Clear everything for '+S.year+'? This cannot be undone.','Clear everything',()=>{const y=S.year+1,keep=arr('soy').filter(j=>j.every||j.year===y).map(j=>({...j,done:false}));stem={...S.stem,from:'',to:'',ticks:S.stem.ticks.map(j=>({...j,done:false}))};S=blank();S.year=y;S.soy=keep;S.stem=stem;save();setUndo(null);ui.date=null;toast('Ready for '+y);go('terms')});
  if(a==='checkUp')return checkUpdate();
  if(a==='installUp')return installUpdate();
  if(a==='newTask'){ui.draft={id:uid(),type:'task',entryId:null,name:'',years:[],date:''};return go('task')}
@@ -810,6 +848,7 @@ app.addEventListener('input',ev=>{
  if(f==='tg')return gridInput(el);
  if(f==='daynote'){if(el.value)S.dayNotes[ui.date]=el.value;else delete S.dayNotes[ui.date];save();return}
  if(f==='lf'){const L=ui.lesson;setField(L.date,L.slot,L.id,el.dataset.k,el.value);return}
+ if(f==='stem'){S.stem.notes.find(x=>x.id===el.dataset.id).text=el.value;save();el.style.height='auto';el.style.height=el.scrollHeight+2+'px';return}
  if(f==='standing'){const e=S.entries.find(x=>x.id===ui.lesson.id);e.standing=el.value;save();return}
  if(f==='cloc'){ui.cd.location=el.value;return}
  if(f==='cfrom'){ui.cd.from=el.value;return}
@@ -833,7 +872,7 @@ app.addEventListener('input',ev=>{
 app.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&!ev.isComposing&&ev.target.id==='jobin'){ev.preventDefault();addJob(ev.target)}});
 /* Every return to the app shows the opening screen, as a reminder. A half-finished form stays open so nothing typed is lost. */
 const UNSAVED=['edit','task','special','oneoff','event','change','restore'];
-/* Coming back from a link opened in a lesson returns to that lesson */
+/* Coming back from a link opened in a lesson or on the STEM page returns there */
 let viaLink=false;
 document.addEventListener('click',ev=>{viaLink=!!ev.target.closest('a[href]')},true);
 document.addEventListener('visibilitychange',()=>{
@@ -842,7 +881,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.querySelector('.dlg')||UNSAVED.includes(ui.view))return;go('home')});
 app.addEventListener('keydown',ev=>{ /* Enter in a time box moves to its note */
  if(ev.key!=='Enter'||ev.isComposing||ev.target.dataset.f!=='tg')return;const c=tgCells(),i=c.indexOf(ev.target);if(i%2===0){ev.preventDefault();c[i+1].focus()}});
-window.addEventListener('resize',fitGrid);
+window.addEventListener('resize',()=>{fitGrid();fitStem()});
 app.addEventListener('change',ev=>{
  const el=ev.target;if(el.id==='pick'){readBackup(el.files[0]);return}if(el.id==='jobin')return addJob(el);if(el.dataset.f!=='term')return;
  const t=S.terms.find(t=>t.n===+el.dataset.n),k=el.dataset.k;
@@ -851,7 +890,7 @@ app.addEventListener('change',ev=>{
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 /* ---------- start ---------- */
-openDB().then(async()=>{const st=await load('state');undo=await load('undo');if(st&&st.version===1)S=Object.assign(blank(),st);
+openDB().then(async()=>{const st=await load('state');undo=await load('undo');if(st&&st.version===1)S=fill(st);
  try{if(navigator.storage){navigator.storage.persist&&navigator.storage.persist().catch(()=>{});if(navigator.storage.estimate)navigator.storage.estimate().then(q=>{ui.full=q.quota>0&&q.usage/q.quota>.8}).catch(()=>{})}}catch(e){}
 ui.date=firstDay()?bestDate():null;render()});
 }
