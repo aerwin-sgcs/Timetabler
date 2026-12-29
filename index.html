@@ -95,6 +95,8 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 .dot{position:absolute;left:50%;bottom:6px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:var(--ink)}
 .jump{border:0;background:none;color:inherit;padding:4px 10px;border-radius:12px;min-height:44px}
 .jump .dt span{text-decoration:underline;text-underline-offset:3px}
+.hrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.menub{justify-self:end;margin:-4px 0 -7px;min-height:38px;padding:0 14px;border-radius:19px;border:1px solid rgba(46,36,24,.25);background:#fff;color:var(--ink);font-size:14px;font-weight:600}
 .job{display:flex;align-items:stretch;border-bottom:1px solid #EFE7DA}
 .job:last-child{border-bottom:0}
 .job .tick{width:48px;min-height:48px;flex-shrink:0;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center}
@@ -127,7 +129,7 @@ textarea.inp{min-height:96px;resize:vertical;line-height:1.45}
 <script>
 {
 /* ---------- constants ---------- */
-const VERSION='1.6';
+const VERSION='1.7';
 const SLOTS=[
  {id:'P0',name:'Period 0',short:'P0',time:'8:00–8:45',period:true},
  {id:'P1',name:'Period 1',short:'P1',time:'9:05–10:20',period:true},
@@ -357,10 +359,11 @@ const redrawList=k=>{if(k==='todo')return drawJobs();const y=window.scrollY;rend
 
 /* ---------- views ---------- */
 const V={};
+const menuBtn=st=>`<button class="menub"${st?` style="${st}"`:''} data-a="go" data-to="menu" aria-label="Menu">☰ Menu</button>`;
 V.home=()=>{
  if(!firstDay())return V.day();
  const s=bestDate(),t=termOf(s),[bg,fg]=dayCol(s),now=s===todayStr();
- return `<main><button data-a="toToday" style="border:0;border-radius:14px;padding:18px;background:${bg};color:${fg};display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;width:100%"><span><b style="font-size:20px">${now?'Today':'Next school day'} · T${t.n} Wk ${weekNo(t,s)}</b><br>${longDate(s)}</span><span aria-hidden="true" style="font-size:24px">›</span></button>
+ return `<main>${menuBtn('align-self:flex-end;margin:0 0 -4px;min-height:44px;border-radius:22px')}<button data-a="toToday" style="border:0;border-radius:14px;padding:18px;background:${bg};color:${fg};display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;width:100%"><span><b style="font-size:20px">${now?'Today':'Next school day'} · T${t.n} Wk ${weekNo(t,s)}</b><br>${longDate(s)}</span><span aria-hidden="true" style="font-size:24px">›</span></button>
  <section><h2 class="sect">Start of year</h2><div class="card" style="overflow:hidden">${arr('soy').map(j=>jobHTML(j,'soy',j.year?j.year+' only':'')).join('')}<button class="row" data-a="addSoy" style="font-weight:600;color:#5A4630;min-height:48px">+ Add another</button>${sickCount()}</div></section></main>`};
 const top=(left,title,right)=>`<header class="top">${left}<h1>${esc(title)}</h1>${right||'<span class="ghost"></span>'}</header>`;
 const back=(label,to)=>`<button class="pill" data-a="go" data-to="${to}">‹ ${esc(label)}</button>`;
@@ -406,10 +409,10 @@ V.day=()=>{
  <button class="jump" data-a="openCal" aria-label="T${t.n} week ${weekNo(t,s)}, ${longDate(s)}. Choose another date"><div class="wk">T${t.n} · Wk ${weekNo(t,s)}</div><div class="dt"><span>${longDate(s)}</span> ▾</div></button>
  <button class="circ" aria-label="Next day" data-a="next">›</button></div>
  <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">${sick&&type==='teaching'?'':`<div class="chip"${type==='holiday'?' style="background:rgba(255,255,255,.2)"':''}>${chip}</div>`}${sick?`<button class="chip" style="border:0;color:inherit" data-a="sick">${sick} · <span style="text-decoration:underline;text-underline-offset:3px">Change</span></button>`:''}${type==='teaching'?'<button class="chip" style="border:1px solid rgba(46,36,24,.35);background:transparent;color:inherit" data-a="newEv">+ Event</button>':''}${!sick&&type!=='holiday'?'<button class="chip" style="border:1px solid rgba(46,36,24,.35);background:transparent;color:inherit" data-a="sick">Sick day</button>':''}</div>
- <button class="chip" data-a="today" style="border:0;background:transparent;color:inherit;text-decoration:underline;padding:0">Go to today</button></section>
+ <div class="hrow"><span></span><button class="chip" data-a="today" style="border:0;background:transparent;color:inherit;text-decoration:underline;padding:0">Go to today</button>${menuBtn()}</div></section>
  ${dueTop(s)}${body}
  ${todoHTML(s)}
- <footer class="foot"><span class="sub">${bk}</span><button class="pill" data-a="go" data-to="menu" aria-label="Menu">☰ Menu</button></footer>`;
+ <footer class="foot"><span class="sub">${bk}</span></footer>`;
 };
 
 /* ---------- STEM Days ---------- */
@@ -547,7 +550,7 @@ V.menu=()=>{
  const item=(t,sub,to,soon)=>soon?`<div class="row"><span><b style="font-size:15px">${t}</b><br><span class="sub">${sub}</span></span><span class="sub">Later stage</span></div>`
   :`<button class="row" data-a="go" data-to="${to}"><span><b style="font-size:15px">${t}</b><br><span class="sub">${sub}</span></span><span aria-hidden="true">›</span></button>`;
  const kb=Math.max(0.1,Math.round(JSON.stringify(S).length/1024/102.4)/10);
- return `${top(back('Day','day'),'Menu')}<main>
+ return `${top(ui.menuFrom==='home'?back('Back','home'):back('Day','day'),'Menu')}<main>
  <div class="card">${item('Opening screen','Today button and Start of year','home')}${item('Timetable entries','Classes, extra-curriculars, duties, meetings','entries')}${item('Due dates','Tasks, marks back and reports','tasks')}${item('Terms','Term dates, special days, start new year','terms')}${item('Backup',S.lastBackup?'Last backup: '+agoText(S.lastBackup):'Not backed up yet','backup')}${item('Restore','Load a backup file','restore')}${item('Year summary','By class or diary PDF','summary')}${item('Update','Version '+VERSION,'update')}</div>
  <div class="card" style="padding:14px"><div style="display:flex;justify-content:space-between;font-size:14px"><b>Storage used</b><span class="sub">${kb} MB</span></div>
  <p class="note" style="margin:6px 0 0">${memOnly?'Saving is not available in this browser, so changes will be lost when you close it.':ui.full?'Storage is getting close to full. Save a backup soon.':'Saved on this device only.'}</p></div>
@@ -780,7 +783,7 @@ const app=document.getElementById('app');
 function render(){app.innerHTML=V[ui.view]();fitGrid();fitStem();window.scrollTo(0,0)}
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)}
 function ask(text,yes,onYes){const w=document.createElement('div');w.className='dlg';w.innerHTML=`<div role="dialog" aria-modal="true"><p style="margin:0;font-size:16px">${esc(text)}</p><button class="big danger" id="dy">${esc(yes)}</button><button class="big" id="dn">Cancel</button></div>`;document.body.appendChild(w);w.querySelector('#dn').onclick=()=>w.remove();w.querySelector('#dy').onclick=()=>{w.remove();onYes()};w.querySelector('#dy').focus()}
-function go(v){if(v==='home')ui.sickOpen=false;if(v!=='restore')ui.rs=null;if(v!=='update')ui.up=null;ui.view=v;render()}
+function go(v){if(v==='menu'&&(ui.view==='home'||ui.view==='day'))ui.menuFrom=ui.view;if(v==='home')ui.sickOpen=false;if(v!=='restore')ui.rs=null;if(v!=='update')ui.up=null;ui.view=v;render()}
 function form(title,fields,onSave,extraBtn){const w=document.createElement('div');w.className='dlg';
  w.innerHTML=`<div role="dialog" aria-modal="true"><b style="font-size:17px">${esc(title)}</b>${fields.map((f,i)=>`<div><label class="lbl" for="dlg${i}">${esc(f.label)}</label><input class="inp" id="dlg${i}" ${f.type?`type="${f.type}"`:''} ${f.max?`maxlength="${f.max}"`:''} ${f.min!==undefined?`min="${f.min}" max="${f.maxv}"`:''} value="${esc(f.value??'')}" placeholder="${esc(f.ph||'')}"></div>`).join('')}
  <button class="big dark" id="dsave">Save</button>${extraBtn?`<button class="big danger" id="dx">${esc(extraBtn.label)}</button>`:''}<button class="big" id="dn">Cancel</button></div>`;
